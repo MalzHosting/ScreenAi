@@ -10,7 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -18,38 +21,31 @@ import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.TimeUnit
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.net.URLEncoder
 
 class FloatingOverlayService : Service() {
 
@@ -60,18 +56,16 @@ class FloatingOverlayService : Service() {
         const val EXTRA_DATA_INTENT = "extra_data_intent"
     }
 
-    private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val textRecognizer by lazy {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
 
     private var windowManager: WindowManager? = null
     private var panelContainer: LinearLayout? = null
     private var panelParams: WindowManager.LayoutParams? = null
-    private var panelWebView: WebView? = null
+    private var googleWebView: WebView? = null
+    private var infoBar: TextView? = null
     private var bubbleView: TextView? = null
     private var cropOverlayContainer: FrameLayout? = null
 
@@ -79,14 +73,15 @@ class FloatingOverlayService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     @Volatile private var latestBitmap: Bitmap? = null
+    private var lastSearchUrl: String = "https://www.google.com"
 
     private var screenWidth = 1080
     private var screenHeight = 1920
     private var screenDensity = 3
     private var selectedRect = Rect(80, 320, 1000, 1100)
 
-    private var panelWidthPx = 640
-    private var panelHeightPx = 520
+    private var panelWidthPx = 660
+    private var panelHeightPx = 540
     private var sizePresetIndex = 0 // 0 = Compact, 1 = Medium, 2 = Large
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -120,7 +115,7 @@ class FloatingOverlayService : Service() {
                 }
             }
         } catch (e: Exception) {
-            pushAnswerToPanel("Error start service: ${e.message}")
+            infoBar?.text = "Error: ${e.message}"
         }
         return START_STICKY
     }
@@ -136,9 +131,9 @@ class FloatingOverlayService : Service() {
 
         val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
         val defL = (screenWidth * 0.08f).toInt()
-        val defT = (screenHeight * 0.22f).toInt()
+        val defT = (screenHeight * 0.20f).toInt()
         val defR = (screenWidth * 0.92f).toInt()
-        val defB = (screenHeight * 0.52f).toInt()
+        val defB = (screenHeight * 0.48f).toInt()
 
         selectedRect = Rect(
             prefs.getInt("crop_left", defL).coerceIn(0, screenWidth - 120),
@@ -153,17 +148,17 @@ class FloatingOverlayService : Service() {
     private fun applySizePreset(index: Int, updateWindow: Boolean = true) {
         sizePresetIndex = ((index % 3) + 3) % 3
         when (sizePresetIndex) {
-            0 -> { // Compact (kecil agar soal di layar tetap kelihatan)
-                panelWidthPx = (screenWidth * 0.62f).toInt().coerceAtLeast(360)
-                panelHeightPx = (screenHeight * 0.27f).toInt().coerceAtLeast(260)
+            0 -> {
+                panelWidthPx = (screenWidth * 0.68f).toInt().coerceAtLeast(380)
+                panelHeightPx = (screenHeight * 0.30f).toInt().coerceAtLeast(280)
             }
-            1 -> { // Medium
-                panelWidthPx = (screenWidth * 0.78f).toInt().coerceAtLeast(420)
-                panelHeightPx = (screenHeight * 0.37f).toInt().coerceAtLeast(340)
+            1 -> {
+                panelWidthPx = (screenWidth * 0.84f).toInt().coerceAtLeast(440)
+                panelHeightPx = (screenHeight * 0.42f).toInt().coerceAtLeast(360)
             }
-            else -> { // Large
-                panelWidthPx = (screenWidth * 0.90f).toInt().coerceAtLeast(460)
-                panelHeightPx = (screenHeight * 0.48f).toInt().coerceAtLeast(420)
+            else -> {
+                panelWidthPx = (screenWidth * 0.94f).toInt().coerceAtLeast(480)
+                panelHeightPx = (screenHeight * 0.56f).toInt().coerceAtLeast(450)
             }
         }
 
@@ -197,14 +192,14 @@ class FloatingOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "ScreenAi Overlay",
+                "ScreenAi Google Overlay",
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("ScreenAi Aktif")
-            .setContentText("Overlay & pembaca soal berjalan")
+            .setContentTitle("ScreenAi Google Search Aktif")
+            .setContentText("Ambil teks layar & cari ke Google")
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setOngoing(true)
             .build()
@@ -275,7 +270,7 @@ class FloatingOverlayService : Service() {
                 mainHandler
             )
         } catch (e: Exception) {
-            pushAnswerToPanel("Gagal setup screen capture: ${e.message}")
+            infoBar?.text = "Gagal setup capture: ${e.message}"
         }
     }
 
@@ -303,17 +298,17 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 120
+            x = 20
+            y = 110
         }
         panelParams = params
 
         val dragBar = TextView(this).apply {
-            text = "  ≡ ScreenAi  •  Geser"
+            text = "  ≡ Google Floating  •  Geser"
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 11f
             setBackgroundColor(Color.parseColor("#FF0F172A"))
-            setPadding(12, 12, 8, 12)
+            setPadding(12, 10, 8, 10)
         }
 
         val shrinkBtn = TextView(this).apply {
@@ -322,10 +317,8 @@ class FloatingOverlayService : Service() {
             textSize = 14f
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#FF1E293B"))
-            setPadding(22, 8, 22, 8)
-            setOnClickListener {
-                applySizePreset(sizePresetIndex - 1, updateWindow = true)
-            }
+            setPadding(22, 6, 22, 6)
+            setOnClickListener { applySizePreset(sizePresetIndex - 1, updateWindow = true) }
         }
 
         val growBtn = TextView(this).apply {
@@ -334,10 +327,8 @@ class FloatingOverlayService : Service() {
             textSize = 14f
             gravity = Gravity.CENTER
             setBackgroundColor(Color.parseColor("#FF1E293B"))
-            setPadding(22, 8, 22, 8)
-            setOnClickListener {
-                applySizePreset(sizePresetIndex + 1, updateWindow = true)
-            }
+            setPadding(22, 6, 22, 6)
+            setOnClickListener { applySizePreset(sizePresetIndex + 1, updateWindow = true) }
         }
 
         val topBar = LinearLayout(this).apply {
@@ -375,13 +366,69 @@ class FloatingOverlayService : Service() {
             }
         }
 
-        val wv = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#F20A101D"))
-            settings.javaScriptEnabled = true
-            addJavascriptInterface(OverlayBridge(), "OverlayApi")
-            loadDataWithBaseURL(null, buildPanelHtml(), "text/html", "UTF-8", null)
+        fun makeMiniBtn(label: String, bgHex: String, fgHex: String, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(fgHex))
+                setBackgroundColor(Color.parseColor(bgHex))
+                setPadding(18, 10, 18, 10)
+                setOnClickListener { onClick() }
+            }
         }
-        panelWebView = wv
+
+        val actionScroll = HorizontalScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#FF111827"))
+            isHorizontalScrollBarEnabled = false
+        }
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(6, 6, 6, 6)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(4, 0, 4, 0)
+            }
+            addView(makeMiniBtn("Atur Area", "#FF0284C7", "#FFFFFFFF") { openCropOverlay() }, lp)
+            addView(makeMiniBtn("Scan & Cari Google", "#FF38BDF8", "#FF04101A") { triggerScanAndSearchGoogle() }, lp)
+            addView(makeMiniBtn("← Back", "#FF1E293B", "#FFE2E8F0") {
+                if (googleWebView?.canGoBack() == true) googleWebView?.goBack()
+            }, lp)
+            addView(makeMiniBtn("Reload", "#FF1E293B", "#FFE2E8F0") { googleWebView?.reload() }, lp)
+            addView(makeMiniBtn("Browser", "#FF1E293B", "#FF38BDF8") { openInExternalBrowser() }, lp)
+            addView(makeMiniBtn("Tutup ke Icon", "#FF334155", "#FFFFFFFF") { minimizeToBubble() }, lp)
+            addView(makeMiniBtn("Revoke", "#FF7F1D1D", "#FFFECACA") { revokeAll() }, lp)
+        }
+        actionScroll.addView(actionRow)
+
+        val status = TextView(this).apply {
+            text = "Atur area teks/soal, lalu tekan Scan & Cari Google."
+            setTextColor(Color.parseColor("#93C5FD"))
+            textSize = 10f
+            setBackgroundColor(Color.parseColor("#FF090D16"))
+            setPadding(12, 6, 12, 6)
+            maxLines = 2
+        }
+        infoBar = status
+
+        val wv = WebView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            settings.userAgentString = WebSettings.getDefaultUserAgent(this@FloatingOverlayService)
+                .replace("; wv", "")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    url?.let { lastSearchUrl = it }
+                }
+            }
+            webChromeClient = WebChromeClient()
+            loadUrl(lastSearchUrl)
+        }
+        googleWebView = wv
 
         val resizeHandle = TextView(this).apply {
             text = "⤡ Tarik Ukuran"
@@ -389,7 +436,7 @@ class FloatingOverlayService : Service() {
             textSize = 10f
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#FF0F172A"))
-            setPadding(12, 8, 16, 8)
+            setPadding(12, 6, 14, 6)
         }
 
         var startW = panelWidthPx
@@ -408,9 +455,9 @@ class FloatingOverlayService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val newW = (startW + (event.rawX - resTouchX).toInt())
-                        .coerceIn((screenWidth * 0.42f).toInt(), (screenWidth * 0.95f).toInt())
+                        .coerceIn((screenWidth * 0.45f).toInt(), (screenWidth * 0.96f).toInt())
                     val newH = (startH + (event.rawY - resTouchY).toInt())
-                        .coerceIn((screenHeight * 0.20f).toInt(), (screenHeight * 0.75f).toInt())
+                        .coerceIn((screenHeight * 0.22f).toInt(), (screenHeight * 0.78f).toInt())
                     panelWidthPx = newW
                     panelHeightPx = newH
                     params.width = newW
@@ -427,8 +474,10 @@ class FloatingOverlayService : Service() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F20A101D"))
+            setBackgroundColor(Color.parseColor("#FF0A101D"))
             addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(actionScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(wv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(resizeHandle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -437,66 +486,18 @@ class FloatingOverlayService : Service() {
             windowManager?.addView(container, params)
             panelContainer = container
         } catch (e: Exception) {
-            pushAnswerToPanel("Gagal menampilkan overlay: ${e.message}")
+            infoBar?.text = "Gagal tampilkan overlay: ${e.message}"
         }
     }
 
-    private fun buildPanelHtml(): String {
-        return """
-            <!DOCTYPE html>
-            <html lang="id">
-            <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-              * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-              body {
-                margin: 0; padding: 8px; background: transparent; color: #F8FAFC;
-                display: flex; flex-direction: column; height: 100vh;
-              }
-              .grid-btn { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 7px; }
-              button {
-                border: none; border-radius: 9px; padding: 7px 6px;
-                font-size: 10.5px; font-weight: 700; cursor: pointer;
-              }
-              .b-area { background: rgba(56,189,248,0.18); color: #38BDF8; border: 1px solid rgba(56,189,248,0.35); }
-              .b-scan { background: linear-gradient(135deg, #0284C7, #38BDF8); color: #04101A; }
-              .b-min  { background: rgba(148,163,184,0.16); color: #E2E8F0; border: 1px solid rgba(148,163,184,0.25); }
-              .b-rev  { background: rgba(239,68,68,0.2); color: #F87171; border: 1px solid rgba(248,113,113,0.4); }
-              .answer-box {
-                flex: 1; overflow-y: auto; background: rgba(2, 6, 23, 0.88);
-                border: 1px solid rgba(148,163,184,0.16); border-radius: 10px;
-                padding: 8px; font-size: 11px; line-height: 1.45; color: #E2E8F0;
-                white-space: pre-wrap;
-              }
-            </style>
-            </head>
-            <body>
-              <div class="grid-btn">
-                <button class="b-area" onclick="OverlayApi.toggleArea()">Atur Area</button>
-                <button class="b-scan" onclick="OverlayApi.scanNow()">Scan Soal</button>
-                <button class="b-min" onclick="OverlayApi.minimizeBubble()">Tutup ke Icon</button>
-                <button class="b-rev" onclick="OverlayApi.revokeNow()">Revoke Semua</button>
-              </div>
-              <div id="out" class="answer-box">Atur area lalu tekan Scan Soal. Gunakan tombol - / + atau Tarik Ukuran untuk mengecilkan panel.</div>
-              <script>
-                function setAnswer(text) {
-                  const box = document.getElementById('out');
-                  box.innerText = text;
-                  box.scrollTop = 0;
-                }
-              </script>
-            </body>
-            </html>
-        """.trimIndent()
-    }
-
-    private fun pushAnswerToPanel(msg: String) {
-        val safe = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "")
-        mainHandler.post {
-            try {
-                panelWebView?.evaluateJavascript("setAnswer('$safe');", null)
-            } catch (_: Exception) {
+    private fun openInExternalBrowser() {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lastSearchUrl)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            startActivity(intent)
+        } catch (e: Exception) {
+            infoBar?.text = "Gagal buka browser: ${e.message}"
         }
     }
 
@@ -519,11 +520,11 @@ class FloatingOverlayService : Service() {
         }
 
         val bubble = TextView(this).apply {
-            text = "AI"
+            text = "G"
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 15f
             setBackgroundColor(Color.parseColor("#E60284C7"))
-            setPadding(28, 20, 28, 20)
+            setPadding(30, 22, 30, 22)
         }
 
         var initialX = 0
@@ -594,7 +595,7 @@ class FloatingOverlayService : Service() {
                 saveSelectedRect(draftRect)
                 removeCropOverlay()
                 panelContainer?.visibility = View.VISIBLE
-                pushAnswerToPanel("Area tersimpan (${selectedRect.width()}x${selectedRect.height()} px). Tekan Scan Soal.")
+                infoBar?.text = "Area tersimpan (${selectedRect.width()}x${selectedRect.height()}). Tekan Scan & Cari Google."
             }
         }
 
@@ -605,7 +606,7 @@ class FloatingOverlayService : Service() {
             setOnClickListener {
                 removeCropOverlay()
                 panelContainer?.visibility = View.VISIBLE
-                pushAnswerToPanel("Pengaturan area dibatalkan.")
+                infoBar?.text = "Pengaturan area dibatalkan."
             }
         }
 
@@ -630,137 +631,61 @@ class FloatingOverlayService : Service() {
             cropOverlayContainer = root
         } catch (e: Exception) {
             panelContainer?.visibility = View.VISIBLE
-            pushAnswerToPanel("Gagal buka area crop: ${e.message}")
+            infoBar?.text = "Gagal buka area crop: ${e.message}"
         }
     }
 
-    private fun triggerScan() {
-        val apiKey = getSharedPreferences("ai_prefs", MODE_PRIVATE)
-            .getString("gemini_api_key", "")
-            ?.trim()
-            .orEmpty()
-
-        if (apiKey.isEmpty()) {
-            pushAnswerToPanel("API Key kosong. Buka aplikasi utama dan isi Gemini API Key.")
-            return
-        }
-
+    private fun triggerScanAndSearchGoogle() {
         removeCropOverlay()
         val prevVis = panelContainer?.visibility ?: View.VISIBLE
         panelContainer?.visibility = View.INVISIBLE
-        pushAnswerToPanel("Memindai area layar...")
+        infoBar?.text = "Mengambil teks dari area pilihan..."
 
         mainHandler.postDelayed({
-            serviceScope.launch {
-                try {
-                    val src = latestBitmap
-                    val cropped = if (src != null && !src.isRecycled) {
-                        val safeL = selectedRect.left.coerceIn(0, src.width - 2)
-                        val safeT = selectedRect.top.coerceIn(0, src.height - 2)
-                        val safeW = selectedRect.width().coerceAtLeast(32).coerceAtMost(src.width - safeL)
-                        val safeH = selectedRect.height().coerceAtLeast(32).coerceAtMost(src.height - safeT)
-                        Bitmap.createBitmap(src, safeL, safeT, safeW, safeH)
-                    } else null
+            try {
+                val src = latestBitmap
+                val cropped = if (src != null && !src.isRecycled) {
+                    val safeL = selectedRect.left.coerceIn(0, src.width - 2)
+                    val safeT = selectedRect.top.coerceIn(0, src.height - 2)
+                    val safeW = selectedRect.width().coerceAtLeast(32).coerceAtMost(src.width - safeL)
+                    val safeH = selectedRect.height().coerceAtLeast(32).coerceAtMost(src.height - safeT)
+                    Bitmap.createBitmap(src, safeL, safeT, safeW, safeH)
+                } else null
 
-                    panelContainer?.visibility = prevVis
+                panelContainer?.visibility = prevVis
 
-                    if (cropped == null) {
-                        pushAnswerToPanel("Frame layar belum tersedia. Pastikan izin rekam layar aktif dan layar tidak diblokir proteksi aplikasi.")
-                        return@launch
-                    }
-
-                    val reply = withContext(Dispatchers.IO) {
-                        askGeminiWithRetry(apiKey, cropped)
-                    }
-                    cropped.recycle()
-                    pushAnswerToPanel(reply)
-                } catch (e: Exception) {
-                    panelContainer?.visibility = prevVis
-                    pushAnswerToPanel("Gagal memproses soal: ${e.message}")
+                if (cropped == null) {
+                    infoBar?.text = "Frame layar belum siap. Aktifkan ulang izin tangkap layar dari aplikasi utama."
+                    return@postDelayed
                 }
+
+                val inputImage = InputImage.fromBitmap(cropped, 0)
+                textRecognizer.process(inputImage)
+                    .addOnSuccessListener { visionText ->
+                        cropped.recycle()
+                        val extracted = visionText.text
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                        if (extracted.isEmpty()) {
+                            infoBar?.text = "Tidak ada teks terbaca di area tersebut. Coba geser/perbesar kotak area."
+                            return@addOnSuccessListener
+                        }
+                        val query = extracted.take(220)
+                        val encoded = URLEncoder.encode(query, "UTF-8")
+                        val searchUrl = "https://www.google.com/search?q=$encoded"
+                        lastSearchUrl = searchUrl
+                        infoBar?.text = "Cari: \"$query\""
+                        googleWebView?.loadUrl(searchUrl)
+                    }
+                    .addOnFailureListener { err ->
+                        cropped.recycle()
+                        infoBar?.text = "Gagal baca teks (OCR): ${err.message}"
+                    }
+            } catch (e: Exception) {
+                panelContainer?.visibility = prevVis
+                infoBar?.text = "Error scan: ${e.message}"
             }
         }, 250)
-    }
-
-    private suspend fun askGeminiWithRetry(apiKey: String, bitmap: Bitmap): String {
-        val baos = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
-        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-
-        val parts = JSONArray().apply {
-            put(JSONObject().apply {
-                put("inline_data", JSONObject().apply {
-                    put("mime_type", "image/jpeg")
-                    put("data", b64)
-                })
-            })
-            put(JSONObject().apply {
-                put("text", "Baca teks, rumus, tabel, atau gambar soal pada bagian layar ini. Berikan jawaban akhir yang jelas dan langkah singkat dalam Bahasa Indonesia.")
-            })
-        }
-        val payload = JSONObject().apply {
-            put("contents", JSONArray().apply {
-                put(JSONObject().put("parts", parts))
-            })
-        }
-
-        val models = listOf("gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash")
-        var lastError = ""
-
-        for (modelName in models) {
-            for (attempt in 1..2) {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelName:generateContent?key=$apiKey"
-                val req = Request.Builder()
-                    .url(url)
-                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
-
-                try {
-                    httpClient.newCall(req).execute().use { res ->
-                        val bodyStr = res.body?.string().orEmpty()
-                        if (res.isSuccessful) {
-                            val json = JSONObject(bodyStr)
-                            val cand = json.optJSONArray("candidates") ?: return "Respons kosong."
-                            if (cand.length() == 0) return "Tidak ada jawaban dihasilkan."
-                            val resParts = cand.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts")
-                                ?: return "Format tidak valid."
-                            val sb = StringBuilder()
-                            for (i in 0 until resParts.length()) {
-                                val t = resParts.getJSONObject(i).optString("text", "")
-                                if (t.isNotEmpty()) sb.append(t)
-                            }
-                            return if (sb.isNotEmpty()) sb.toString().trim() else "Jawaban kosong."
-                        } else {
-                            val errMsg = try {
-                                JSONObject(bodyStr).optJSONObject("error")?.optString("message") ?: bodyStr
-                            } catch (_: Exception) {
-                                bodyStr
-                            }
-                            lastError = "[$modelName] HTTP ${res.code}: $errMsg"
-                            if (res.code == 503 || res.code == 429) {
-                                if (attempt == 1) {
-                                    delay(900)
-                                    continue
-                                }
-                                break // pindah ke model berikutnya
-                            }
-                            if (res.code != 404) {
-                                return lastError
-                            }
-                            break
-                        }
-                    }
-                } catch (e: Exception) {
-                    lastError = "[$modelName] ${e.message}"
-                    if (attempt == 1) {
-                        delay(800)
-                    } else {
-                        break
-                    }
-                }
-            }
-        }
-        return lastError.ifEmpty { "Gagal menghubungi Gemini API." }
     }
 
     private fun revokeAll() {
@@ -769,11 +694,14 @@ class FloatingOverlayService : Service() {
         removeBubbleView()
         cleanupProjectionResources()
         try {
+            textRecognizer.close()
+        } catch (_: Exception) {
+        }
+        try {
             mediaProjection?.stop()
         } catch (_: Exception) {
         }
         mediaProjection = null
-        serviceJob.cancel()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -805,10 +733,11 @@ class FloatingOverlayService : Service() {
 
     private fun removePanelView() {
         try {
-            panelWebView?.destroy()
+            googleWebView?.stopLoading()
+            googleWebView?.destroy()
         } catch (_: Exception) {
         }
-        panelWebView = null
+        googleWebView = null
 
         panelContainer?.let {
             try {
@@ -845,36 +774,17 @@ class FloatingOverlayService : Service() {
         removeBubbleView()
         cleanupProjectionResources()
         try {
+            textRecognizer.close()
+        } catch (_: Exception) {
+        }
+        try {
             mediaProjection?.stop()
         } catch (_: Exception) {
         }
-        serviceJob.cancel()
         super.onDestroy()
     }
 
-    private inner class OverlayBridge {
-        @JavascriptInterface
-        fun toggleArea() {
-            mainHandler.post { openCropOverlay() }
-        }
-
-        @JavascriptInterface
-        fun scanNow() {
-            mainHandler.post { triggerScan() }
-        }
-
-        @JavascriptInterface
-        fun minimizeBubble() {
-            mainHandler.post { minimizeToBubble() }
-        }
-
-        @JavascriptInterface
-        fun revokeNow() {
-            mainHandler.post { revokeAll() }
-        }
-    }
-
-    private class CropBoxView(
+    private inner class CropBoxView(
         context: Context,
         initialRect: Rect,
         private val onRectChanged: (Rect) -> Unit

@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     startService(intent)
                 }
-                updateWebStatus("Floating overlay & capture layar aktif.")
+                updateWebStatus("Floating Google Search & capture layar aktif.")
             } catch (e: Exception) {
                 updateWebStatus("Gagal memulai service: ${e.message}")
             }
@@ -77,11 +77,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSetupHtml() {
-        val savedKey = getSharedPreferences("ai_prefs", MODE_PRIVATE)
-            .getString("gemini_api_key", "")
-            ?.replace("\\", "\\\\")
-            ?.replace("'", "\\'")
-            .orEmpty()
         val permStatus = if (Settings.canDrawOverlays(this)) "AKTIF" else "BELUM AKTIF"
 
         val html = """
@@ -98,7 +93,7 @@ class MainActivity : AppCompatActivity() {
               }
               .card {
                 background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.18);
-                border-radius: 18px; padding: 20px; backdrop-filter: blur(12px);
+                border-radius: 18px; padding: 20px;
                 box-shadow: 0 18px 40px rgba(0,0,0,0.45);
               }
               .badge {
@@ -108,13 +103,6 @@ class MainActivity : AppCompatActivity() {
               }
               h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; }
               p.sub { margin: 0 0 18px; font-size: 13px; color: #94A3B8; line-height: 1.5; }
-              label { display: block; font-size: 12px; color: #CBD5E1; margin-bottom: 6px; font-weight: 600; }
-              input {
-                width: 100%; padding: 13px 14px; border-radius: 12px;
-                border: 1px solid rgba(148, 163, 184, 0.25); background: #020617;
-                color: #F8FAFC; font-size: 14px; margin-bottom: 14px; outline: none;
-              }
-              input:focus { border-color: #38BDF8; }
               .row-info {
                 display: flex; justify-content: space-between; align-items: center;
                 background: rgba(2, 6, 23, 0.7); border: 1px solid rgba(148,163,184,0.12);
@@ -137,25 +125,19 @@ class MainActivity : AppCompatActivity() {
             </head>
             <body>
               <div class="card">
-                <div class="badge">SCREENAI OVERLAY v2</div>
-                <h1>Floating Soal Assistant</h1>
-                <p class="sub">Pilih area teks atau gambar di layar, kirim ke Gemini AI, perkecil jadi ikon mengambang, atau revoke kapan saja.</p>
-                <label for="apiKey">Gemini API Key</label>
-                <input id="apiKey" type="password" placeholder="AIzaSy..." value="$savedKey" />
+                <div class="badge">SCREENAI • OCR + GOOGLE SEARCH</div>
+                <h1>Floating Soal Searcher</h1>
+                <p class="sub">Ambil teks dari area layar yang dipindai lalu langsung cari di Google lewat floating web yang bisa dikecilkan.</p>
                 <div class="row-info">
                   <span>Izin Tampil di Atas Aplikasi</span>
                   <span id="permBadge" class="${if (permStatus == "AKTIF") "pill-ok" else "pill-no"}">$permStatus</span>
                 </div>
                 <button class="btn-sec" onclick="ScreenAiBridge.openOverlayPermission()">1. Buka Izin Overlay</button>
-                <button class="btn-pri" onclick="startOverlay()">2. Aktifkan Floating Mod Menu</button>
+                <button class="btn-pri" onclick="ScreenAiBridge.launchOverlay()">2. Aktifkan Floating Google</button>
                 <button class="btn-red" onclick="ScreenAiBridge.revokeAll()">Revoke (Hentikan & Hapus Semua)</button>
-                <div id="statusBox" class="status">Status: Siap digunakan.</div>
+                <div id="statusBox" class="status">Status: Siap digunakan (tanpa API Key).</div>
               </div>
               <script>
-                function startOverlay() {
-                  const key = document.getElementById('apiKey').value.trim();
-                  ScreenAiBridge.saveAndLaunch(key);
-                }
                 function setStatusText(txt) {
                   document.getElementById('statusBox').innerText = 'Status: ' + txt;
                 }
@@ -190,23 +172,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun saveAndLaunch(apiKey: String) {
+        fun launchOverlay() {
             runOnUiThread {
-                if (apiKey.isBlank()) {
-                    updateWebStatus("Masukkan Gemini API Key terlebih dahulu.")
-                    return@runOnUiThread
-                }
-                getSharedPreferences("ai_prefs", MODE_PRIVATE)
-                    .edit()
-                    .putString("gemini_api_key", apiKey.trim())
-                    .apply()
-
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     updateWebStatus("Aktifkan dulu izin Tampil di atas aplikasi lain.")
                     openOverlayPermission()
                     return@runOnUiThread
                 }
-
                 try {
                     val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     projectionLauncher.launch(mpm.createScreenCaptureIntent())
