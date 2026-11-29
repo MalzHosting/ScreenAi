@@ -82,7 +82,7 @@ class FloatingOverlayService : Service() {
 
     private var panelWidthPx = 660
     private var panelHeightPx = 540
-    private var sizePresetIndex = 0 // 0 = Compact, 1 = Medium, 2 = Large
+    private var sizePresetIndex = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -804,8 +804,10 @@ class FloatingOverlayService : Service() {
             color = Color.parseColor("#66000000")
             style = Paint.Style.FILL
         }
-        private enum class Mode { NONE, MOVE, RESIZE }
-        private var mode = Mode.NONE
+        private val modeNone = 0
+        private val modeMove = 1
+        private val modeResize = 2
+        private var mode = modeNone
         private var lastX = 0f
         private var lastY = 0f
         private val handleR = 40f
@@ -830,11 +832,11 @@ class FloatingOverlayService : Service() {
                     lastY = event.y
                     val d = kotlin.math.hypot((event.x - boxRect.right).toDouble(), (event.y - boxRect.bottom).toDouble())
                     mode = when {
-                        d <= handleR * 2.0 -> Mode.RESIZE
-                        boxRect.contains(event.x.toInt(), event.y.toInt()) -> Mode.MOVE
-                        else -> Mode.NONE
+                        d <= handleR * 2.0 -> modeResize
+                        boxRect.contains(event.x.toInt(), event.y.toInt()) -> modeMove
+                        else -> modeNone
                     }
-                    return mode != Mode.NONE
+                    return mode != modeNone
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.x - lastX).toInt()
@@ -842,24 +844,23 @@ class FloatingOverlayService : Service() {
                     lastX = event.x
                     lastY = event.y
                     when (mode) {
-                        Mode.MOVE -> {
+                        modeMove -> {
                             boxRect.offsetTo(
                                 (boxRect.left + dx).coerceIn(0, (width - boxRect.width()).coerceAtLeast(0)),
                                 (boxRect.top + dy).coerceIn(0, (height - boxRect.height()).coerceAtLeast(0))
                             )
                         }
-                        Mode.RESIZE -> {
+                        modeResize -> {
                             boxRect.right = (boxRect.right + dx).coerceIn(boxRect.left + 120, width)
                             boxRect.bottom = (boxRect.bottom + dy).coerceIn(boxRect.top + 120, height)
                         }
-                        Mode.NONE -> Unit
                     }
                     onRectChanged(boxRect)
                     invalidate()
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    mode = Mode.NONE
+                    mode = modeNone
                     return true
                 }
             }
