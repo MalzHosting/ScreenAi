@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.floatingai"
+    namespace = "com.malzx.screenai"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.floatingai"
+        applicationId = "com.malzx.screenai"
         minSdk = 24
         targetSdk = 35
         versionCode = 1

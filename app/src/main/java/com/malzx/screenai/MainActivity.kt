@@ -1,4 +1,4 @@
-package com.example.floatingai
+package com.malzx.screenai
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::webView.isInitialized) {
             val permText = if (Settings.canDrawOverlays(this)) "AKTIF" else "BELUM AKTIF"
-            val savedOpacity = getSharedPreferences("ai_prefs", MODE_PRIVATE).getInt("overlay_opacity", 92)
+            val savedOpacity = getSharedPreferences("malzx_prefs", MODE_PRIVATE).getInt("overlay_opacity", 92)
             runOnUiThread {
                 webView.evaluateJavascript("setOverlayPermStatus('$permText'); syncOpacityUi($savedOpacity);", null)
             }
@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderSetupHtml() {
         val permStatus = if (Settings.canDrawOverlays(this)) "AKTIF" else "BELUM AKTIF"
-        val savedOpacity = getSharedPreferences("ai_prefs", MODE_PRIVATE).getInt("overlay_opacity", 92)
+        val savedOpacity = getSharedPreferences("malzx_prefs", MODE_PRIVATE).getInt("overlay_opacity", 92)
 
         val html = """
             <!DOCTYPE html>
@@ -128,7 +128,6 @@ class MainActivity : AppCompatActivity() {
                 width: 100%; padding: 13px 16px; border: none; border-radius: 13px;
                 font-size: 13.5px; font-weight: 700; cursor: pointer; margin-bottom: 10px;
                 display: flex; align-items: center; justify-content: center; gap: 9px;
-                transition: transform 0.1s ease;
               }
               .btn:active { transform: scale(0.985); }
               .btn-sec { background: rgba(30, 41, 59, 0.85); color: #F8FAFC; border: 1px solid rgba(148,163,184,0.22); }
@@ -153,7 +152,7 @@ class MainActivity : AppCompatActivity() {
                       </svg>
                     </div>
                     <div>
-                      <div class="badge">SCREENAI • RESPONSIVE SVG</div>
+                      <div class="badge">MALZX • SCREENAI</div>
                       <h1>Floating Google Lens Search</h1>
                     </div>
                   </div>
@@ -243,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun updateOpacity(percent: Int) {
             val clamped = percent.coerceIn(20, 100)
-            getSharedPreferences("ai_prefs", MODE_PRIVATE)
+            getSharedPreferences("malzx_prefs", MODE_PRIVATE)
                 .edit()
                 .putInt("overlay_opacity", clamped)
                 .apply()

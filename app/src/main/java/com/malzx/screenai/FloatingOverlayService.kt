@@ -1,4 +1,4 @@
-package com.example.floatingai
+package com.malzx.screenai
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -39,6 +39,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -54,9 +55,9 @@ import kotlin.math.roundToInt
 class FloatingOverlayService : Service() {
 
     companion object {
-        const val ACTION_START_WITH_PROJECTION = "com.example.floatingai.START_PROJECTION"
-        const val ACTION_REVOKE = "com.example.floatingai.REVOKE"
-        const val ACTION_SET_OPACITY = "com.example.floatingai.SET_OPACITY"
+        const val ACTION_START_WITH_PROJECTION = "com.malzx.screenai.START_PROJECTION"
+        const val ACTION_REVOKE = "com.malzx.screenai.REVOKE"
+        const val ACTION_SET_OPACITY = "com.malzx.screenai.SET_OPACITY"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_DATA_INTENT = "extra_data_intent"
         const val EXTRA_OPACITY = "extra_opacity"
@@ -153,7 +154,7 @@ class FloatingOverlayService : Service() {
         screenHeight = metrics.heightPixels.coerceAtLeast(480)
         screenDensity = metrics.densityDpi.coerceAtLeast(160)
 
-        val prefs = getSharedPreferences("ai_prefs", MODE_PRIVATE)
+        val prefs = getSharedPreferences("malzx_prefs", MODE_PRIVATE)
         overlayOpacityPercent = prefs.getInt("overlay_opacity", 92).coerceIn(20, 100)
 
         val defL = (screenWidth * 0.08f).toInt()
@@ -185,8 +186,8 @@ class FloatingOverlayService : Service() {
         val bp = bubbleParams
         val bv = bubbleContainer
         if (bp != null && bv != null) {
-            bp.x = bp.x.coerceIn(0, (screenWidth - dp(54)).coerceAtLeast(0))
-            bp.y = bp.y.coerceIn(0, (screenHeight - dp(54)).coerceAtLeast(0))
+            bp.x = bp.x.coerceIn(0, (screenWidth - dp(56)).coerceAtLeast(0))
+            bp.y = bp.y.coerceIn(0, (screenHeight - dp(56)).coerceAtLeast(0))
             try {
                 windowManager?.updateViewLayout(bv, bp)
             } catch (_: Exception) {
@@ -198,15 +199,15 @@ class FloatingOverlayService : Service() {
         sizePresetIndex = ((index % 3) + 3) % 3
         val isLandscape = screenWidth > screenHeight
         when (sizePresetIndex) {
-            0 -> { // Compact responsif
+            0 -> {
                 panelWidthPx = if (isLandscape) (screenWidth * 0.48f).toInt() else (screenWidth * 0.72f).toInt()
                 panelHeightPx = if (isLandscape) (screenHeight * 0.68f).toInt() else (screenHeight * 0.36f).toInt()
             }
-            1 -> { // Medium responsif
+            1 -> {
                 panelWidthPx = if (isLandscape) (screenWidth * 0.62f).toInt() else (screenWidth * 0.85f).toInt()
                 panelHeightPx = if (isLandscape) (screenHeight * 0.78f).toInt() else (screenHeight * 0.48f).toInt()
             }
-            else -> { // Large responsif
+            else -> {
                 panelWidthPx = if (isLandscape) (screenWidth * 0.78f).toInt() else (screenWidth * 0.94f).toInt()
                 panelHeightPx = if (isLandscape) (screenHeight * 0.88f).toInt() else (screenHeight * 0.62f).toInt()
             }
@@ -232,7 +233,7 @@ class FloatingOverlayService : Service() {
 
     private fun setOverlayOpacity(percent: Int, syncSlider: Boolean = false) {
         overlayOpacityPercent = percent.coerceIn(20, 100)
-        getSharedPreferences("ai_prefs", MODE_PRIVATE)
+        getSharedPreferences("malzx_prefs", MODE_PRIVATE)
             .edit()
             .putInt("overlay_opacity", overlayOpacityPercent)
             .apply()
@@ -270,7 +271,7 @@ class FloatingOverlayService : Service() {
 
     private fun saveSelectedRect(rect: Rect) {
         selectedRect.set(rect)
-        getSharedPreferences("ai_prefs", MODE_PRIVATE)
+        getSharedPreferences("malzx_prefs", MODE_PRIVATE)
             .edit()
             .putInt("crop_left", rect.left)
             .putInt("crop_top", rect.top)
@@ -280,11 +281,11 @@ class FloatingOverlayService : Service() {
     }
 
     private fun startForegroundCompat(includeMediaProjection: Boolean) {
-        val channelId = "screen_ai_channel"
+        val channelId = "malzx_screenai_channel"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "ScreenAi Google Overlay",
+                "Malzx ScreenAi Overlay",
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -292,7 +293,7 @@ class FloatingOverlayService : Service() {
         val notif: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("ScreenAi Overlay Aktif")
             .setContentText("Scan teks layar & cari ke Google")
-            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setSmallIcon(R.drawable.ic_lens_svg)
             .setOngoing(true)
             .build()
 
@@ -671,13 +672,13 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+    @SuppressLint("ClickableViewAccessibility")
     private fun minimizeToBubble() {
         removeCropOverlay()
         removePanelView()
         if (bubbleContainer != null) return
 
-        val bubbleSize = dp(54)
+        val bubbleSize = dp(56)
         val alphaFloat = overlayOpacityPercent / 100f
 
         val params = WindowManager.LayoutParams(
@@ -688,53 +689,30 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = (screenHeight * 0.34f).toInt()
+            x = dp(12)
+            y = (screenHeight * 0.32f).toInt()
             alpha = alphaFloat
         }
         bubbleParams = params
 
-        val bubbleSvgHtml = """
-            <!DOCTYPE html>
-            <html>
-            <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-            <style>
-              * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-              html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
-              .orb {
-                width: 100%; height: 100%; border-radius: 50%;
-                background: radial-gradient(circle at 30% 28%, #1E293B, #060A14 78%);
-                border: 2px solid #38BDF8;
-                box-shadow: inset 0 0 12px rgba(56,189,248,0.45);
-                display: flex; align-items: center; justify-content: center;
-              }
-            </style>
-            </head>
-            <body>
-              <div class="orb">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
-                  <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
-                  <circle cx="11" cy="11" r="3.8"/><path d="m16.5 16.5-2.3-2.3"/>
-                </svg>
-              </div>
-            </body>
-            </html>
-        """.trimIndent()
+        val orbBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#E60B1120"))
+            setStroke(dp(2), Color.parseColor("#38BDF8"))
+        }
 
-        val bubbleWv = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            settings.javaScriptEnabled = false
+        val iconView = ImageView(this).apply {
+            setImageResource(R.drawable.ic_lens_svg)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             isClickable = false
             isFocusable = false
-            loadDataWithBaseURL(null, bubbleSvgHtml, "text/html", "UTF-8", null)
         }
 
         val wrapper = FrameLayout(this).apply {
+            background = orbBg
             alpha = alphaFloat
-            addView(bubbleWv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            addView(iconView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
 
         var initialX = 0
@@ -756,7 +734,7 @@ class FloatingOverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
+                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
                     params.x = (initialX + dx).coerceIn(0, (screenWidth - bubbleSize).coerceAtLeast(0))
                     params.y = (initialY + dy).coerceIn(0, (screenHeight - bubbleSize).coerceAtLeast(0))
                     try {
@@ -769,14 +747,21 @@ class FloatingOverlayService : Service() {
                     if (!moved) {
                         showPanel()
                     } else {
-                        // Snap halus ke tepi kiri atau kanan layar
-                        val targetX = if (params.x + bubbleSize / 2 < screenWidth / 2) dp(10) else (screenWidth - bubbleSize - dp(10)).coerceAtLeast(0)
+                        val targetX = if (params.x + bubbleSize / 2 < screenWidth / 2) {
+                            dp(10)
+                        } else {
+                            (screenWidth - bubbleSize - dp(10)).coerceAtLeast(0)
+                        }
                         params.x = targetX
                         try {
                             windowManager?.updateViewLayout(wrapper, params)
                         } catch (_: Exception) {
                         }
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    moved = false
                     true
                 }
                 else -> false
