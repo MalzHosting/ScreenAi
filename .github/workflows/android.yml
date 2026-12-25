@@ -40,6 +40,7 @@ jobs:
           SVG
           for pair in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
             dir="${pair%%:*}"; sz="${pair##*:}"
+            mkdir -p "app/src/main/res/$dir"
             rsvg-convert -w "$sz" -h "$sz" /tmp/icon.svg -o "app/src/main/res/$dir/ic_launcher.png"
             cp "app/src/main/res/$dir/ic_launcher.png" "app/src/main/res/$dir/ic_launcher_round.png"
           done
