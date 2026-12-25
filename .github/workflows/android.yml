@@ -1,0 +1,49 @@
+name: Build M4-X PANEL APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Generate Anime App Icons
+        run: |
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin imagemagick
+          cat <<'SVG' > /tmp/icon.svg
+          <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+            <rect width="100" height="100" fill="#050505"/>
+            <polygon points="50,6 91,28 91,72 50,94 9,72 9,28" fill="#0E0E0E" stroke="#FFFFFF" stroke-width="3"/>
+            <path d="M22,88C21,60 28,25 50,19C72,25 79,60 78,88Z" fill="#1A1A1A" stroke="#FFFFFF" stroke-width="2"/>
+            <path d="M34,44C34,34 66,34 66,44L63,68L50,76L37,68Z" fill="#F2F2F2"/>
+            <path d="M27,47L35,27L44,43L51,23L59,43L67,28L73,49L65,41L57,50L50,38L42,50L34,41Z" fill="#0B0B0B"/>
+            <path d="M38,54L46,56L45,59L39,58Z" fill="#050505"/>
+            <path d="M62,54L54,56L55,59L61,58Z" fill="#050505"/>
+            <path d="M35,62L50,67L65,62L62,73L50,79L38,73Z" fill="#111111" stroke="#FFFFFF" stroke-width="1.2"/>
+          </svg>
+          SVG
+          for pair in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="${pair%%:*}"; sz="${pair##*:}"
+            rsvg-convert -w "$sz" -h "$sz" /tmp/icon.svg -o "app/src/main/res/$dir/ic_launcher.png"
+            cp "app/src/main/res/$dir/ic_launcher.png" "app/src/main/res/$dir/ic_launcher_round.png"
+          done
+      - name: Create Gradle Wrapper
+        run: gradle wrapper --gradle-version 8.7 --distribution-type bin
+      - name: Build Debug APK
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Rename & Upload APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/M4-X-PANEL.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M4-X-PANEL
+          path: dist/M4-X-PANEL.apk
