@@ -47,7 +47,7 @@ jobs:
       - name: Create Gradle Wrapper
         run: gradle wrapper --gradle-version 8.7 --distribution-type bin
       - name: Build Debug APK
-        run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+        run: chmod +x gradlew && ./gradlew assembleDebug --console=plain --warning-mode=summary
       - name: Rename & Upload APK
         run: |
           mkdir -p dist

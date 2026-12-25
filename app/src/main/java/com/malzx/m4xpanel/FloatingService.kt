@@ -18,6 +18,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.app.NotificationCompat
+import kotlin.math.abs
 
 class FloatingService : Service() {
 
@@ -38,6 +39,7 @@ class FloatingService : Service() {
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
+            @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
 
         params = WindowManager.LayoutParams(
@@ -91,7 +93,7 @@ class FloatingService : Service() {
         var initialTouchY = 0f
         var isClick = false
 
-        iconView.setOnTouchListener { _, event ->
+        iconView.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -104,14 +106,17 @@ class FloatingService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) isClick = false
+                    if (abs(dx) > 10 || abs(dy) > 10) isClick = false
                     params.x = initialX + dx
                     params.y = initialY + dy
                     windowManager.updateViewLayout(floatingRoot, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (isClick) toggleMenu()
+                    if (isClick) {
+                        v.performClick()
+                        toggleMenu()
+                    }
                     true
                 }
                 else -> false
@@ -156,7 +161,7 @@ class FloatingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         if (::floatingRoot.isInitialized) {
-            windowManager.removeView(floatingRoot)
+            runCatching { windowManager.removeView(floatingRoot) }
         }
     }
 }
